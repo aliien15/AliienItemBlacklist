@@ -1,0 +1,6 @@
+name: AliienItemBlacklistCompatibility
+version: '1'
+main: probe.BlacklistProbe
+api-version: '1.21.1'
+folia-supported: true
+depend: [AliienItemBlacklist]

@@ -1,7 +1,7 @@
 name: AliienItemBlacklist
 version: '${project.version}'
 main: com.aliiensmp.aliienItemBlacklist.AliienItemBlacklist
-api-version: '1.21'
+api-version: '1.21.1'
 folia-supported: true
 
 permissions:

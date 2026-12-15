@@ -1,0 +1,22 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "org.jetbrains.kotlin:*"
+      - dependency-name: "io.papermc.paper:paper-api"
+      - dependency-name: "com.mysql:mysql-connector-j"
+      - dependency-name: "mysql:mysql-connector-java"
+      - dependency-name: "org.mariadb.jdbc:mariadb-java-client"
+      - dependency-name: "org.xerial:sqlite-jdbc"
+      - dependency-name: "com.h2database:h2"

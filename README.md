@@ -1,6 +1,6 @@
 # 🚫 AliienItemBlacklist
 
-A lightweight, efficient, and incredibly easy-to-use Minecraft PaperMC plugin designed to completely stop players from interacting with illegal or blacklisted items on your server. Fully updated with **Paper 26.1 support**!
+A lightweight, efficient, and incredibly easy-to-use Minecraft PaperMC plugin designed to completely stop players from interacting with illegal or blacklisted items on your server. Requires **Minecraft 1.21.1 or later**. Pull requests test stable Paper and Folia builds through **26.3**.
 
 This plugin was initially thought to be used for items you shouldn't be able to obtain while playing Minecraft in a legit way (like bedrock and barrier blocks, for example), but you are free to list any item you want in the blacklist section of the config file!
 

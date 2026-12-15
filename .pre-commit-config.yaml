@@ -1,8 +1,12 @@
+default_install_hook_types: [pre-commit]
+default_stages: [pre-commit, manual]
+
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
       - id: trailing-whitespace
+        stages: [pre-commit, manual]
         name: Trim trailing whitespace
         description: Trims trailing whitespace from the end of lines.
         entry: trailing-whitespace-fixer
@@ -11,6 +15,7 @@ repos:
         pass_filenames: true
 
       - id: end-of-file-fixer
+        stages: [pre-commit, manual]
         name: Ensure files end with a new line
         description: Ensures that a file is either empty, or ends with one blank line.
         entry: end-of-file-fixer
@@ -19,6 +24,7 @@ repos:
         pass_filenames: true
 
       - id: check-yaml
+        stages: [pre-commit, manual]
         name: Validate YAML files
         description: Checks YAML files for parseable syntax.
         entry: check-yaml
@@ -27,6 +33,7 @@ repos:
         pass_filenames: true
 
       - id: detect-private-key
+        stages: [pre-commit, manual]
         name: Check if any private keys are left unignored
         description: Detects the presence of private keys to prevent them from being committed.
         entry: detect-private-key
@@ -39,6 +46,7 @@ repos:
     rev: v2.16.0
     hooks:
       - id: pretty-format-java
+        stages: [pre-commit, manual]
         args: [--autofix, --aosp, --google-java-formatter-version=1.25.0]
 
   # Java Linter (Enforces coding standards)
@@ -46,3 +54,4 @@ repos:
     rev: 3.0.0
     hooks:
       - id: forbid-binary
+        stages: [pre-commit, manual]

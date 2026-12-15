@@ -1,22 +1,189 @@
 name: CI
 
 on:
-  pull_request:
-    branches: [main]
   push:
-    branches: [main]
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
-  pre-commit:
+  file-checks:
+    name: Pre-commit file checks
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v7.0.1
         with:
-          python-version: "3.x"
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pre-commit==4.7.0
+      - run: pre-commit run --all-files --show-diff-on-failure
 
-      - name: Run pre-commit
-        uses: pre-commit/action@v3.0.1
+  verify:
+    if: github.event_name == 'pull_request'
+    name: Build and verify plugin JAR
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out pinned AliienCore dependency
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: aliien15/AliienCore
+          ref: 1143e829323a5c34380db2374d820011959a085f
+          path: .ci/AliienCore
+          persist-credentials: false
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: |
+            pom.xml
+            .ci/AliienCore/pom.xml
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install shaded AliienCore dependency
+        working-directory: .ci/AliienCore
+        run: mvn --batch-mode --no-transfer-progress -Dmaven.test.skip=true clean install
+      - name: Test and verify packaged plugin
+        run: |
+          mvn --batch-mode --no-transfer-progress clean verify
+          jar cf target/BlacklistProbe.jar -C target/test-classes probe -C tests/probe plugin.yml
+          python3 tests/verify_release.py
+          cd target/release
+          sha256sum AliienItemBlacklist.jar | tee SHA256SUMS
+      - name: Upload test and coverage reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: test-reports
+          path: |
+            target/surefire-reports/
+            target/site/jacoco/
+          retention-days: 14
+      - name: Upload verified plugin JAR
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: AliienItemBlacklist
+          path: target/release/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v7.0.2
+        if: github.event_name == 'pull_request'
+        with:
+          name: blacklist-probe
+          path: target/BlacklistProbe.jar
+          if-no-files-found: error
+          retention-days: 7
+
+  compatibility-matrix:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.releases.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Test release selection and failure handling
+        run: python3 -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Discover stable Paper and Folia releases from 1.21.1 through 26.3
+        id: releases
+        run: python3 tests/minecraft_compatibility.py matrix --output target/compatibility-matrix.json
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: compatibility-matrix
+          path: target/compatibility-matrix.json
+
+  minecraft-compatibility:
+    if: github.event_name == 'pull_request'
+    needs: [compatibility-matrix, verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.compatibility-matrix.outputs.matrix) }}
+    name: ${{ matrix.project }} ${{ matrix.minecraft }} (Java ${{ matrix.java }})
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v8
+        with:
+          name: AliienItemBlacklist
+          path: compatibility-artifact
+      - uses: actions/download-artifact@v8
+        with:
+          name: blacklist-probe
+          path: compatibility-artifact
+      - name: Test the verified plugin on the real server
+        env:
+          COMPATIBILITY_TARGET: ${{ toJSON(matrix) }}
+        run: |
+          (cd compatibility-artifact && sha256sum --check SHA256SUMS)
+          python3 tests/minecraft_compatibility.py run \
+            --target "$COMPATIBILITY_TARGET" \
+            --probe compatibility-artifact/BlacklistProbe.jar \
+            --plugin compatibility-artifact/AliienItemBlacklist.jar \
+            --directory target/minecraft-server
+      - name: Upload server logs and probe result
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: server-${{ matrix.project }}-${{ matrix.minecraft }}
+          path: |
+            target/minecraft-server/target.json
+            target/minecraft-server/console.log
+            target/minecraft-server/logs/
+            target/minecraft-server/crash-reports/
+            target/minecraft-server/plugins/AliienItemBlacklistCompatibility/result.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  compatibility-result:
+    name: Minecraft compatibility
+    if: always() && github.event_name == 'pull_request'
+    needs: [verify, compatibility-matrix, minecraft-compatibility]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require every verification and runtime job to succeed
+        env:
+          JOB_RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          results = json.loads(os.environ['JOB_RESULTS'])
+          failed = {name: job['result'] for name, job in results.items() if job['result'] != 'success'}
+          if failed:
+              print(f'Compatibility checks did not all succeed: {failed}')
+              sys.exit(1)
+          print('All verification and Minecraft runtime checks passed.')
+          PY
