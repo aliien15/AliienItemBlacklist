@@ -9,9 +9,13 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 import urllib.request
 import zipfile
+from collections import deque
+from contextlib import contextmanager
+from itertools import islice
 from pathlib import Path
 
 API = "https://fill.papermc.io/v3/projects"
@@ -127,6 +131,33 @@ def download_server(row, destination):
         raise ValueError(f"Server checksum mismatch: {actual}")
 
 
+@contextmanager
+def server_console(path):
+    """Keep successful runs quiet and show the probe exception on failure."""
+    try:
+        with path.open("w") as log:
+            yield log
+    except Exception:
+        # Shutdown messages can push the probe stack trace out of the log tail.
+        lines = deque(maxlen=100)
+        try:
+            with path.open(encoding="utf-8", errors="replace") as log:
+                for line in log:
+                    if "Compatibility probe failed" in line:
+                        lines.clear()
+                        lines.append(line)
+                        lines.extend(islice(log, lines.maxlen - 1))
+                        break
+                    lines.append(line)
+        except OSError as error:
+            print(f"Could not read {path}: {error}", file=sys.stderr)
+        if lines:
+            print("Server output from console.log:", file=sys.stderr)
+            for line in lines:
+                print(f"| {line.rstrip()}", file=sys.stderr)
+        raise
+
+
 def run_server(row, plugin, probe, directory, java, timeout):
     if directory.exists():
         raise ValueError(f"Use a fresh server directory: {directory}")
@@ -170,7 +201,7 @@ def run_server(row, plugin, probe, directory, java, timeout):
     )
 
     result_path = directory / "plugins/AliienItemBlacklistCompatibility/result.json"
-    with (directory / "console.log").open("w") as log:
+    with server_console(directory / "console.log") as log:
         process = subprocess.Popen(
             [
                 java,

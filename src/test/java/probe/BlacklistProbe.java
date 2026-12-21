@@ -32,7 +32,7 @@ public final class BlacklistProbe extends JavaPlugin {
             blocked = cache.isBlacklisted(Material.DIAMOND);
             allowed = !cache.isBlacklisted(Material.BEDROCK);
         } catch (Throwable error) {
-            getLogger().log(Level.SEVERE, "Blacklist probe failed", error);
+            getLogger().log(Level.SEVERE, "Compatibility probe failed", error);
         }
         boolean folia;
         try {

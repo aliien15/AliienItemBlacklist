@@ -1,9 +1,11 @@
 """Offline regression tests for version coverage and CI failure detection."""
 
+import io
 import json
 import tempfile
 import unittest
 import zipfile
+from contextlib import redirect_stderr
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -124,7 +126,7 @@ class MatrixTests(unittest.TestCase):
 
 
 class RunnerTests(unittest.TestCase):
-    def simulate(self, result, returncode=0):
+    def simulate(self, result, returncode=0, console=""):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             plugin = root / "probe.jar"
@@ -136,6 +138,7 @@ class RunnerTests(unittest.TestCase):
             process.poll.return_value = None if result else returncode
 
             def start(*args, **kwargs):
+                kwargs["stdout"].write(console)
                 if result is not None:
                     output = (
                         directory
@@ -165,7 +168,42 @@ class RunnerTests(unittest.TestCase):
                 )
 
     def test_accepts_completed_probe_on_expected_runtime(self):
-        self.simulate({"success": True, "minecraft": "26.3", "folia": False})
+        with redirect_stderr(io.StringIO()) as errors:
+            self.simulate(
+                {"success": True, "minecraft": "26.3", "folia": False},
+                console="Server started\n",
+            )
+        self.assertEqual(errors.getvalue(), "")
+
+    def test_probe_exception_survives_long_shutdown(self):
+        trace = (
+            "[ERROR] [AliienItemBlacklistCompatibility] Compatibility probe failed\n"
+            "java.lang.IllegalStateException: Cache unavailable\n"
+            "    at probe.BlacklistProbe.checkPlugin(BlacklistProbe.java:31)\n"
+            "Caused by: java.lang.NoSuchFieldException: cache\n"
+        )
+        shutdown = "".join(f"Saving chunk {i}\n" for i in range(150))
+        with (
+            redirect_stderr(io.StringIO()) as errors,
+            self.assertRaisesRegex(RuntimeError, "Probe failed or never completed"),
+        ):
+            self.simulate({"success": False}, console="Startup\n" + trace + shutdown)
+        lines = errors.getvalue().splitlines()
+        self.assertEqual(lines[1:5], ["| " + line for line in trace.splitlines()])
+        self.assertEqual(len(lines[1:]), 100)
+        self.assertEqual(lines[-1], "| Saving chunk 95")
+
+    def test_crash_without_marker_shows_last_100_lines(self):
+        console = "".join(f"Loading {i}\n" for i in range(150)) + "Server crashed"
+        with (
+            redirect_stderr(io.StringIO()) as errors,
+            self.assertRaisesRegex(RuntimeError, "Server stopped before"),
+        ):
+            self.simulate(None, returncode=1, console=console)
+        self.assertEqual(
+            errors.getvalue().splitlines()[1:],
+            ["| " + line for line in console.splitlines()[-100:]],
+        )
 
     def test_rejects_missing_result_wrong_runtime_wrong_platform_and_nonzero_exit(self):
         for result, code in [
